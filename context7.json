@@ -1,0 +1,12 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": ":globe_with_meridians: ESP32 Web Flasher :zap:",
+  "description": "A static client-side web application to flash ESP32 devices directly from your browser",
+  "excludeFolders": [
+    "dist",
+    "node_modules",
+    "public",
+    "test",
+    "tests"
+  ]
+}
