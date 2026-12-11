@@ -321,3 +321,97 @@ test("URL parameters prefill dropdowns, prerelease, autoload, and address fields
   await expect(fetchBtn).toBeDisabled();
   expect(pageErrors).toEqual([]);
 });
+
+test("Sends flash beacon once on install completion and skips when cleared", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.__beaconCalls = [];
+    Object.defineProperty(navigator, "sendBeacon", {
+      configurable: true,
+      writable: true,
+      value: (url, body) => {
+        window.__beaconCalls.push([url, body]);
+        return true;
+      },
+    });
+  });
+
+  await page.route("**/config.json*", async (route) => {
+    await route.fulfill({
+      json: {
+        githubRepo: "nicholaswilde/esp32-web-flasher",
+        flashStatsUrl: "https://flash-stats.nicholaswilde.io/event",
+        githubRepos: {
+          "nicholaswilde/cyd-weather-station": {
+            addresses: {
+              bootloader: "0x1000",
+              partitions: "0x8000",
+              app: "0x10000",
+            },
+          },
+        },
+        defaultAddresses: {
+          bootloader: "0x1000",
+          partitions: "0x8000",
+          app: "0x10000",
+        },
+      },
+    });
+  });
+
+  await page.route("**/firmware/index.json*", async (route) => {
+    await route.fulfill({
+      json: {
+        "nicholaswilde/cyd-weather-station": {
+          cyd_28c: ["v0.1.42"],
+        },
+      },
+    });
+  });
+
+  await page.goto(
+    "/index.html?repo=nicholaswilde/cyd-weather-station&device=cyd_28c&version=v0.1.42&autoload=true",
+  );
+  await expect(page.locator("#fetch-github-btn")).toHaveText("Loaded: v0.1.42");
+
+  await page.evaluate(() => {
+    const dialog = document.createElement("ewt-install-dialog");
+    const shadow = dialog.attachShadow({ mode: "open" });
+    document.body.appendChild(dialog);
+    const msg = document.createElement("ewt-page-message");
+    msg.setAttribute("label", "Installation complete!");
+    shadow.appendChild(msg);
+  });
+
+  await expect
+    .poll(async () => page.evaluate(() => window.__beaconCalls.length))
+    .toBe(1);
+
+  const calls = await page.evaluate(() => window.__beaconCalls);
+  expect(calls).toEqual([
+    [
+      "https://flash-stats.nicholaswilde.io/event",
+      JSON.stringify({
+        repo: "nicholaswilde/cyd-weather-station",
+        version: "v0.1.42",
+      }),
+    ],
+  ]);
+
+  // Clearing GitHub selection should prevent subsequent beacons
+  await page.locator("#clear-github-btn").click();
+  await page.evaluate(() => {
+    const dialog = document.createElement("ewt-install-dialog");
+    const shadow = dialog.attachShadow({ mode: "open" });
+    document.body.appendChild(dialog);
+    const msg = document.createElement("ewt-page-message");
+    msg.setAttribute("label", "Installation complete!");
+    shadow.appendChild(msg);
+  });
+
+  const callsAfterClear = await page.evaluate(
+    () => window.__beaconCalls.length,
+  );
+  expect(callsAfterClear).toBe(1);
+});

@@ -60,6 +60,88 @@ export function resolveVersionParam(versionParam, availableVersions) {
   return availableVersions.includes(versionParam) ? versionParam : "";
 }
 
+export function sendFlashBeacon(url, repo, version) {
+  if (
+    !url ||
+    !repo ||
+    !version ||
+    typeof navigator === "undefined" ||
+    typeof navigator.sendBeacon !== "function"
+  ) {
+    return false;
+  }
+  try {
+    return navigator.sendBeacon(url, JSON.stringify({ repo, version }));
+  } catch (e) {
+    console.warn("Flash beacon error:", e);
+    return false;
+  }
+}
+
+export function watchInstallDialog(dialog, onComplete) {
+  let reported = false;
+  let shadowObserver = null;
+
+  const isFinished = () =>
+    dialog._installState?.state === "finished" ||
+    Boolean(
+      dialog.shadowRoot?.querySelector(
+        'ewt-page-message[label="Installation complete!"]',
+      ),
+    );
+
+  const check = () => {
+    const state = dialog._installState?.state;
+    if (
+      state === "initializing" ||
+      state === "erasing" ||
+      state === "writing"
+    ) {
+      reported = false;
+      return;
+    }
+    if (!reported && isFinished()) {
+      reported = true;
+      onComplete();
+    }
+  };
+
+  const attachShadowObserver = () => {
+    if (!dialog.shadowRoot || shadowObserver) return;
+    shadowObserver = new MutationObserver(check);
+    shadowObserver.observe(dialog.shadowRoot, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["label"],
+    });
+    check();
+  };
+
+  const cleanup = () => {
+    if (shadowObserver) {
+      shadowObserver.disconnect();
+      shadowObserver = null;
+    }
+  };
+
+  dialog.addEventListener("closed", cleanup, { once: true });
+
+  if (dialog.shadowRoot) {
+    attachShadowObserver();
+  } else {
+    check();
+    if (
+      dialog.updateComplete &&
+      typeof dialog.updateComplete.then === "function"
+    ) {
+      dialog.updateComplete.then(attachShadowObserver).catch(() => {});
+    }
+  }
+
+  return cleanup;
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   const urlParams = parseUrlParams();
   let config = {};
@@ -96,6 +178,28 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (e) {
     console.error("Config load error", e);
   }
+
+  // Track currently loaded GitHub release for flash completion beacon
+  let loadedRelease = null;
+
+  const dialogBodyObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType === 1 && node.tagName === "EWT-INSTALL-DIALOG") {
+          watchInstallDialog(node, () => {
+            if (loadedRelease && config.flashStatsUrl) {
+              sendFlashBeacon(
+                config.flashStatsUrl,
+                loadedRelease.repo,
+                loadedRelease.version,
+              );
+            }
+          });
+        }
+      }
+    }
+  });
+  dialogBodyObserver.observe(document.body, { childList: true });
 
   // GitHub logic
   const fetchBtn = document.getElementById("fetch-github-btn");
@@ -307,6 +411,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         };
 
         applyManifestToButton(manifest);
+        loadedRelease = { repo, version };
         fetchBtn.textContent = "Loaded: " + manifest.version;
       } catch (e) {
         console.error(e);
@@ -341,6 +446,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           helpBtn.disabled = true;
         }
         fetchBtn.textContent = "Load Release";
+        loadedRelease = null;
         applyManifestToButton({ name: "", builds: [] });
       });
     }
@@ -405,6 +511,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
 
         const manifest = await createManifestFromFiles(parts);
+        loadedRelease = null;
         applyManifestToButton(manifest);
         uploadBtn.textContent = "Ready to Flash";
       } catch (e) {
@@ -422,6 +529,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         checkInputs();
         uploadBtn.textContent = "Prepare Files for Flashing";
+        loadedRelease = null;
         applyManifestToButton({ name: "", builds: [] });
       });
     }

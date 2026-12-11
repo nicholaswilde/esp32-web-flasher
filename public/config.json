@@ -1,5 +1,6 @@
 {
   "githubRepo": "nicholaswilde/esp32-web-flasher",
+  "flashStatsUrl": "https://flash-stats.nicholaswilde.io/event",
   "githubRepos": {
     "nicholaswilde/cyd-weather-station": {
       "addresses": {

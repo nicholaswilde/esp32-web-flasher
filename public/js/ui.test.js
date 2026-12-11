@@ -3,9 +3,11 @@ import {
   parseUrlParams,
   resolveRepoParam,
   resolveVersionParam,
+  sendFlashBeacon,
+  watchInstallDialog,
 } from "./app.js";
 
-export function runUITests() {
+export async function runUITests() {
   console.log("Running UI tests...");
   try {
     const button = document.createElement("esp-web-install-button");
@@ -123,6 +125,123 @@ export function runUITests() {
       resolveVersionParam("v9.9.9", versions) === "",
       "resolveVersionParam returns empty for missing version",
     );
+
+    // sendFlashBeacon tests
+    const beaconCalls = [];
+    const ownBeaconDesc = Object.getOwnPropertyDescriptor(
+      navigator,
+      "sendBeacon",
+    );
+    try {
+      Object.defineProperty(navigator, "sendBeacon", {
+        configurable: true,
+        writable: true,
+        value: (url, data) => {
+          beaconCalls.push([url, data]);
+          return true;
+        },
+      });
+
+      console.assert(
+        sendFlashBeacon("", "owner/repo", "v1.0.0") === false,
+        "sendFlashBeacon returns false on empty url",
+      );
+      console.assert(
+        sendFlashBeacon(
+          "https://flash-stats.nicholaswilde.io/event",
+          "",
+          "v1.0.0",
+        ) === false,
+        "sendFlashBeacon returns false on empty repo",
+      );
+      console.assert(
+        sendFlashBeacon(
+          "https://flash-stats.nicholaswilde.io/event",
+          "owner/repo",
+          "",
+        ) === false,
+        "sendFlashBeacon returns false on empty version",
+      );
+      console.assert(
+        beaconCalls.length === 0,
+        "sendFlashBeacon should not call navigator.sendBeacon on missing args",
+      );
+
+      const sent = sendFlashBeacon(
+        "https://flash-stats.nicholaswilde.io/event",
+        "nicholaswilde/esp32-web-flasher",
+        "v1.4.2",
+      );
+      console.assert(sent === true, "sendFlashBeacon returns true when sent");
+      console.assert(
+        beaconCalls.length === 1 &&
+          beaconCalls[0][0] === "https://flash-stats.nicholaswilde.io/event" &&
+          beaconCalls[0][1] ===
+            JSON.stringify({
+              repo: "nicholaswilde/esp32-web-flasher",
+              version: "v1.4.2",
+            }),
+        "sendFlashBeacon passes url and JSON payload",
+      );
+
+      Object.defineProperty(navigator, "sendBeacon", {
+        configurable: true,
+        writable: true,
+        value: () => {
+          throw new Error("boom");
+        },
+      });
+      console.assert(
+        sendFlashBeacon(
+          "https://flash-stats.nicholaswilde.io/event",
+          "owner/repo",
+          "v1.0.0",
+        ) === false,
+        "sendFlashBeacon catches errors and returns false",
+      );
+    } finally {
+      if (ownBeaconDesc) {
+        Object.defineProperty(navigator, "sendBeacon", ownBeaconDesc);
+      } else {
+        delete navigator.sendBeacon;
+      }
+    }
+
+    // watchInstallDialog tests
+    const fakeDialog = document.createElement("div");
+    const shadow = fakeDialog.attachShadow({ mode: "open" });
+    let completeCount = 0;
+    const cleanupDialog = watchInstallDialog(fakeDialog, () => {
+      completeCount += 1;
+    });
+
+    const msgEl = document.createElement("ewt-page-message");
+    msgEl.setAttribute("label", "Installing");
+    shadow.appendChild(msgEl);
+    await Promise.resolve();
+    console.assert(
+      completeCount === 0,
+      "watchInstallDialog ignores non-complete labels",
+    );
+
+    msgEl.setAttribute("label", "Installation complete!");
+    await Promise.resolve();
+    console.assert(
+      completeCount === 1,
+      "watchInstallDialog triggers once on Installation complete!",
+    );
+
+    const dupMsg = document.createElement("ewt-page-message");
+    dupMsg.setAttribute("label", "Installation complete!");
+    shadow.appendChild(dupMsg);
+    await Promise.resolve();
+    console.assert(
+      completeCount === 1,
+      "watchInstallDialog does not duplicate callback for same install",
+    );
+
+    fakeDialog.dispatchEvent(new CustomEvent("closed"));
+    cleanupDialog();
 
     console.log("✅ UI tests passed!");
   } catch (e) {
