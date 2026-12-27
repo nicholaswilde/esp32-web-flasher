@@ -8,8 +8,24 @@ export async function fetchReleases(repo) {
   return await response.json();
 }
 
-export async function fetchReleaseManifest(repo, release, device) {
-  const config = await loadConfig();
+export async function fetchReleaseManifest(
+  repo,
+  release,
+  device,
+  configOverride = null,
+) {
+  const config = configOverride || (await loadConfig());
+  const repoConfig = config.githubRepos?.[repo] || {};
+  const defaultAddresses = config.defaultAddresses || {
+    bootloader: "0x1000",
+    partitions: "0x8000",
+    app: "0x10000",
+  };
+  const addresses = {
+    ...defaultAddresses,
+    ...(repoConfig.addresses || {}),
+  };
+  const chipFamily = repoConfig.chipFamily || "ESP32";
 
   // Filter assets by the selected device name if provided.
   let targetAssets = release.assets.filter((a) =>
@@ -75,11 +91,11 @@ export async function fetchReleaseManifest(repo, release, device) {
         const blob = await file.async("blob");
         const fileUrl = URL.createObjectURL(blob);
 
-        let offset = config.defaultAddresses.app;
+        let offset = addresses.app;
         if (filename.toLowerCase().includes("bootloader")) {
-          offset = config.defaultAddresses.bootloader;
+          offset = addresses.bootloader;
         } else if (filename.toLowerCase().includes("partition")) {
-          offset = config.defaultAddresses.partitions;
+          offset = addresses.partitions;
         }
         parts.push({
           path: fileUrl,
@@ -94,11 +110,11 @@ export async function fetchReleaseManifest(repo, release, device) {
   } else {
     for (const asset of targetAssets) {
       if (!asset.name.endsWith(".bin")) continue;
-      let offset = config.defaultAddresses.app;
+      let offset = addresses.app;
       if (asset.name.toLowerCase().includes("bootloader")) {
-        offset = config.defaultAddresses.bootloader;
+        offset = addresses.bootloader;
       } else if (asset.name.toLowerCase().includes("partition")) {
-        offset = config.defaultAddresses.partitions;
+        offset = addresses.partitions;
       }
       parts.push({
         path: workingProxy(asset.browser_download_url),
@@ -112,7 +128,7 @@ export async function fetchReleaseManifest(repo, release, device) {
     version: release.tag_name,
     builds: [
       {
-        chipFamily: "ESP32",
+        chipFamily,
         parts: parts,
       },
     ],

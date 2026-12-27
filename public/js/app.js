@@ -1,4 +1,4 @@
-import { applyManifestToButton } from "./github.js?v=8";
+import { applyManifestToButton } from "./github.js?v=9";
 import { createManifestFromFiles } from "./upload.js";
 import { initConsole } from "./console.js";
 import { loadConfig } from "./config.js";
@@ -58,6 +58,44 @@ export function resolveVersionParam(versionParam, availableVersions) {
     return availableVersions[0];
   }
   return availableVersions.includes(versionParam) ? versionParam : "";
+}
+
+export function buildReleaseManifest(repo, version, baseUrl, config = {}) {
+  const repoConfig = config.githubRepos?.[repo] || {};
+  const defaultAddresses = config.defaultAddresses || {
+    bootloader: "0x1000",
+    partitions: "0x8000",
+    app: "0x10000",
+  };
+  const addresses = {
+    ...defaultAddresses,
+    ...(repoConfig.addresses || {}),
+  };
+  const chipFamily = repoConfig.chipFamily || "ESP32";
+
+  return {
+    name: repo.split("/")[1] || "ESP32 App",
+    version,
+    builds: [
+      {
+        chipFamily,
+        parts: [
+          {
+            path: `${baseUrl}/bootloader.bin`,
+            offset: parseInt(addresses.bootloader, 16),
+          },
+          {
+            path: `${baseUrl}/partitions.bin`,
+            offset: parseInt(addresses.partitions, 16),
+          },
+          {
+            path: `${baseUrl}/firmware.bin`,
+            offset: parseInt(addresses.app, 16),
+          },
+        ],
+      },
+    ],
+  };
 }
 
 export function sendFlashBeacon(url, repo, version) {
@@ -383,32 +421,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           window.location.href,
         ).href;
 
-        const repoConfig = config.githubRepos?.[repo] || {};
-        const addresses = repoConfig.addresses || config.defaultAddresses;
-
-        const manifest = {
-          name: repo.split("/")[1] || "ESP32 App",
-          version: version,
-          builds: [
-            {
-              chipFamily: "ESP32",
-              parts: [
-                {
-                  path: `${baseUrl}/bootloader.bin`,
-                  offset: parseInt(addresses.bootloader, 16),
-                },
-                {
-                  path: `${baseUrl}/partitions.bin`,
-                  offset: parseInt(addresses.partitions, 16),
-                },
-                {
-                  path: `${baseUrl}/firmware.bin`,
-                  offset: parseInt(addresses.app, 16),
-                },
-              ],
-            },
-          ],
-        };
+        const manifest = buildReleaseManifest(repo, version, baseUrl, config);
 
         applyManifestToButton(manifest);
         loadedRelease = { repo, version };

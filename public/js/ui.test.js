@@ -1,4 +1,5 @@
 import {
+  buildReleaseManifest,
   isPrerelease,
   parseUrlParams,
   resolveRepoParam,
@@ -242,6 +243,97 @@ export async function runUITests() {
 
     fakeDialog.dispatchEvent(new CustomEvent("closed"));
     cleanupDialog();
+
+    // buildReleaseManifest tests
+    const defaultCfg = {
+      githubRepos: {
+        "nicholaswilde/side-eye": { addresses: null },
+      },
+      defaultAddresses: {
+        bootloader: "0x1000",
+        partitions: "0x8000",
+        app: "0x10000",
+      },
+    };
+    const defaultManifest = buildReleaseManifest(
+      "nicholaswilde/side-eye",
+      "v0.2.5",
+      "https://example.com/fw",
+      defaultCfg,
+    );
+    console.assert(
+      defaultManifest.builds[0].chipFamily === "ESP32",
+      "buildReleaseManifest defaults chipFamily to ESP32",
+    );
+    console.assert(
+      defaultManifest.builds[0].parts[0].offset === 0x1000 &&
+        defaultManifest.builds[0].parts[1].offset === 0x8000 &&
+        defaultManifest.builds[0].parts[2].offset === 0x10000,
+      "buildReleaseManifest uses defaultAddresses when repo addresses is null",
+    );
+
+    const s3Cfg = {
+      githubRepos: {
+        "nicholaswilde/cpa-remote": {
+          chipFamily: "ESP32-S3",
+          addresses: {
+            bootloader: "0x0",
+            partitions: "0x8000",
+            app: "0x10000",
+          },
+        },
+      },
+      defaultAddresses: {
+        bootloader: "0x1000",
+        partitions: "0x8000",
+        app: "0x10000",
+      },
+    };
+    const s3Manifest = buildReleaseManifest(
+      "nicholaswilde/cpa-remote",
+      "v0.1.0",
+      "https://example.com/fw",
+      s3Cfg,
+    );
+    console.assert(
+      s3Manifest.builds[0].chipFamily === "ESP32-S3",
+      "buildReleaseManifest uses repo chipFamily ESP32-S3",
+    );
+    console.assert(
+      s3Manifest.builds[0].parts[0].path ===
+        "https://example.com/fw/bootloader.bin" &&
+        s3Manifest.builds[0].parts[0].offset === 0 &&
+        s3Manifest.builds[0].parts[1].offset === 0x8000 &&
+        s3Manifest.builds[0].parts[2].offset === 0x10000,
+      "buildReleaseManifest uses 0x0 bootloader offset for ESP32-S3",
+    );
+
+    const partialCfg = {
+      githubRepos: {
+        "nicholaswilde/partial": {
+          addresses: {
+            bootloader: "0x0",
+          },
+        },
+      },
+      defaultAddresses: {
+        bootloader: "0x1000",
+        partitions: "0x8000",
+        app: "0x10000",
+      },
+    };
+    const partialManifest = buildReleaseManifest(
+      "nicholaswilde/partial",
+      "v1.0.0",
+      "https://example.com/fw",
+      partialCfg,
+    );
+    console.assert(
+      partialManifest.builds[0].parts[0].offset === 0 &&
+        partialManifest.builds[0].parts[1].offset === 0x8000 &&
+        partialManifest.builds[0].parts[2].offset === 0x10000,
+      "buildReleaseManifest merges partial repo addresses with defaultAddresses",
+    );
 
     console.log("✅ UI tests passed!");
   } catch (e) {

@@ -38,6 +38,14 @@
     },
     "nicholaswilde/cyd-bluetooth-tracker": {
       "addresses": null
+    },
+    "nicholaswilde/cpa-remote": {
+      "chipFamily": "ESP32-S3",
+      "addresses": {
+        "bootloader": "0x0",
+        "partitions": "0x8000",
+        "app": "0x10000"
+      }
     }
   },
   "version": "v0.1.7",

@@ -415,3 +415,84 @@ test("Sends flash beacon once on install completion and skips when cleared", asy
   );
   expect(callsAfterClear).toBe(1);
 });
+
+test("Manifest uses repo chipFamily and bootloader address from config", async ({
+  page,
+}) => {
+  await page.route("**/config.json*", async (route) => {
+    await route.fulfill({
+      json: {
+        githubRepo: "nicholaswilde/esp32-web-flasher",
+        githubRepos: {
+          "nicholaswilde/cpa-remote": {
+            chipFamily: "ESP32-S3",
+            addresses: {
+              bootloader: "0x0",
+              partitions: "0x8000",
+              app: "0x10000",
+            },
+          },
+          "nicholaswilde/default-esp32": {
+            addresses: null,
+          },
+        },
+        defaultAddresses: {
+          bootloader: "0x1000",
+          partitions: "0x8000",
+          app: "0x10000",
+        },
+      },
+    });
+  });
+
+  await page.route("**/firmware/index.json*", async (route) => {
+    await route.fulfill({
+      json: {
+        "nicholaswilde/cpa-remote": {
+          "m5stack-stamps3": ["v0.1.0"],
+        },
+        "nicholaswilde/default-esp32": {
+          cyd_28c: ["v1.0.0"],
+        },
+      },
+    });
+  });
+
+  await page.goto("/index.html");
+
+  const repoSelect = page.locator("#github-repo-select");
+  const deviceSelect = page.locator("#github-device-select");
+  const versionSelect = page.locator("#github-version-select");
+  const fetchBtn = page.locator("#fetch-github-btn");
+  const installBtn = page.locator("esp-web-install-button");
+
+  await page.waitForFunction(() => {
+    const select = document.getElementById("github-repo-select");
+    return select && select.options.length > 2;
+  });
+
+  await repoSelect.selectOption("nicholaswilde/cpa-remote");
+  await deviceSelect.selectOption("m5stack-stamps3");
+  await versionSelect.selectOption("v0.1.0");
+  await fetchBtn.click();
+
+  const s3Attr = await installBtn.getAttribute("manifest");
+  const s3Manifest = JSON.parse(decodeURIComponent(s3Attr.split(",")[1]));
+  expect(s3Manifest.builds[0].chipFamily).toBe("ESP32-S3");
+  expect(s3Manifest.builds[0].parts[0].path).toContain("/bootloader.bin");
+  expect(s3Manifest.builds[0].parts[0].offset).toBe(0);
+  expect(s3Manifest.builds[0].parts[1].offset).toBe(0x8000);
+  expect(s3Manifest.builds[0].parts[2].offset).toBe(0x10000);
+
+  await repoSelect.selectOption("nicholaswilde/default-esp32");
+  await deviceSelect.selectOption("cyd_28c");
+  await versionSelect.selectOption("v1.0.0");
+  await fetchBtn.click();
+
+  const defaultAttr = await installBtn.getAttribute("manifest");
+  const defaultManifest = JSON.parse(
+    decodeURIComponent(defaultAttr.split(",")[1]),
+  );
+  expect(defaultManifest.builds[0].chipFamily).toBe("ESP32");
+  expect(defaultManifest.builds[0].parts[0].offset).toBe(0x1000);
+});
