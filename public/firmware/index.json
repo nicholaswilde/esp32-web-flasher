@@ -1,6 +1,6 @@
 {
   "nicholaswilde/cpa-remote": {
-    "m5stack-stamps3": ["v0.1.0"]
+    "m5stack-stamps3": ["v0.1.1", "v0.1.0"]
   },
   "nicholaswilde/cyd-bluetooth-tracker": {
     "cyd_28_nm": ["v0.1.4", "v0.1.3", "v0.1.2", "v0.1.1", "v0.1.0"],
